@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASR Viewer (on kria)</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 500px;
+            text-align: center;
+        }
+
+        .title {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 30px;
+            font-size: 18px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .traffic-lights {
+            display: flex;
+            gap: 8px;
+            margin-right: 15px;
+        }
+
+        .light {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .light.yellow { background: #ffbd2e; }
+        .light.red { background: #ff5f57; }
+
+        .display-area {
+            background: #f8f9fa;
+            border: 2px solid #e9ecef;
+            border-radius: 10px;
+            height: 300px;
+            margin-bottom: 30px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .status-text {
+            color: #6c757d;
+            font-size: 16px;
+            margin-bottom: 10px;
+        }
+
+        .result-text {
+            color: #212529;
+            font-size: 18px;
+            font-weight: 500;
+            padding: 20px;
+            line-height: 1.5;
+            word-wrap: break-word;
+            max-height: 250px;
+            overflow-y: auto;
+        }
+
+        .audio-button {
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 12px 30px;
+            font-size: 16px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            min-width: 120px;
+        }
+
+        .audio-button:hover:not(:disabled) {
+            background: #0056b3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,123,255,0.3);
+        }
+
+        .audio-button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .loading {
+            display: none;
+            color: #007bff;
+            font-size: 14px;
+            margin-top: 10px;
+        }
+
+        .recording-indicator {
+            display: none;
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: #dc3545;
+            color: white;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+
+        .info-panel {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 20px;
+            text-align: left;
+            font-size: 14px;
+            color: #6c757d;
+            display: none;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 5px;
+        }
+
+        .error-message {
+            color: #dc3545;
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            border-radius: 5px;
+            padding: 10px;
+            margin-top: 10px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="title">
+            <div class="traffic-lights">
+                <div class="light yellow"></div>
+                <div class="light red"></div>
+            </div>
+            ASR Viewer (on kria)
+        </div>
+
+        <div class="display-area" id="displayArea">
+            <div class="recording-indicator" id="recordingIndicator">● REC</div>
+            <div class="status-text" id="statusText">Nhấn "Audio" để bắt đầu ghi âm 5 giây</div>
+            <div class="result-text" id="resultText" style="display: none;"></div>
+        </div>
+
+        <button class="audio-button" id="audioButton" onclick="startRecording()">Audio</button>
+        
+        <div class="loading" id="loadingText">
+            Đang xử lý...
+        </div>
+
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="info-panel" id="infoPanel">
+            <div class="info-row">
+                <span>Thời gian suy luận:</span>
+                <span id="inferenceTime">-</span>
+            </div>
+            <div class="info-row">
+                <span>Thời lượng audio:</span>
+                <span id="audioDuration">-</span>
+            </div>
+            <div class="info-row">
+                <span>RTF:</span>
+                <span id="rtfValue">-</span>
+            </div>
+            <div class="info-row">
+                <span>Tốc độ xử lý:</span>
+                <span id="processingSpeed">-</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isRecording = false;
+
+        async function startRecording() {
+            if (isRecording) return;
+
+            isRecording = true;
+            const button = document.getElementById('audioButton');
+            const statusText = document.getElementById('statusText');
+            const resultText = document.getElementById('resultText');
+            const loadingText = document.getElementById('loadingText');
+            const recordingIndicator = document.getElementById('recordingIndicator');
+            const errorMessage = document.getElementById('errorMessage');
+            const infoPanel = document.getElementById('infoPanel');
+
+            // Reset UI
+            errorMessage.style.display = 'none';
+            infoPanel.style.display = 'none';
+            resultText.style.display = 'none';
+            
+            // Show recording state
+            button.disabled = true;
+            button.textContent = 'Recording...';
+            statusText.textContent = 'Đang ghi âm... (5 giây)';
+            recordingIndicator.style.display = 'block';
+            loadingText.style.display = 'block';
+
+            try {
+                const response = await fetch('/record', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    }
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                // Show results
+                statusText.style.display = 'none';
+                resultText.style.display = 'block';
+                resultText.textContent = data.text || 'Không nhận dạng được văn bản';
+
+                // Show performance info
+                if (data.inference_time) {
+                    document.getElementById('inferenceTime').textContent = data.inference_time;
+                    document.getElementById('audioDuration').textContent = data.audio_duration;
+                    document.getElementById('rtfValue').textContent = data.rtf;
+                    document.getElementById('processingSpeed').textContent = data.processing_speed;
+                    infoPanel.style.display = 'block';
+                }
+
+            } catch (error) {
+                console.error('Error:', error);
+                errorMessage.textContent = 'Lỗi: ' + error.message;
+                errorMessage.style.display = 'block';
+                statusText.textContent = 'Có lỗi xảy ra. Thử lại.';
+                resultText.style.display = 'none';
+            }
+
+            // Reset button state
+            setTimeout(() => {
+                isRecording = false;
+                button.disabled = false;
+                button.textContent = 'Audio';
+                recordingIndicator.style.display = 'none';
+                loadingText.style.display = 'none';
+                if (statusText.style.display === 'none') {
+                    statusText.style.display = 'block';
+                    statusText.textContent = 'Nhấn "Audio" để ghi âm lại';
+                }
+            }, 1000);
+        }
+
+        // Check server status on load
+        window.addEventListener('load', async () => {
+            try {
+                const response = await fetch('/status');
+                const status = await response.json();
+                if (!status.model_loaded) {
+                    document.getElementById('statusText').textContent = 'Model chưa được tải. Kiểm tra server.';
+                    document.getElementById('audioButton').disabled = true;
+                }
+            } catch (error) {
+                console.error('Cannot check server status:', error);
+                document.getElementById('statusText').textContent = 'Không thể kết nối đến server';
+                document.getElementById('audioButton').disabled = true;
+            }
+        });
+    </script>
+</body>
+</html>
